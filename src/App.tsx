@@ -6,10 +6,17 @@ import "./App.css";
 function App() {
   const [greetMsg, setGreetMsg] = useState("");
   const [name, setName] = useState("");
+  const [appVersion, setAppVersion] = useState("");
 
   async function greet() {
     // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
     setGreetMsg(await invoke("greet", { name }));
+  }
+
+  async function getAppVersion() {
+    const version = await invoke<string>("get_app_version");
+    console.log(version);
+    setAppVersion(version)
   }
 
   return (
@@ -44,6 +51,13 @@ function App() {
         <button type="submit">Greet</button>
       </form>
       <p>{greetMsg}</p>
+
+      <div>
+        <button onClick={getAppVersion}>
+          GET APP VERSION
+        </button>
+        <p>{appVersion}</p>
+      </div>
     </main>
   );
 }
