@@ -5,26 +5,44 @@ pub(crate) struct Rectangle {
     pub(crate) height: f64,
 }
 
+impl Rectangle {
+    pub(crate) fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    pub(crate) fn area(&self) -> f64 {
+        self.width * self.height
+    }
+
+    pub(crate) fn move_by(&mut self, dx: f64, dy: f64) {
+        self.x += dx;
+        self.y += dy;
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.width > 0.0
+            && self.height > 0.0
+            && self.width.is_finite()
+            && self.height.is_finite()
+            && self.x.is_finite()
+            && self.y.is_finite()
+    }
+}
+
 pub(crate) enum CaptureTarget {
     Region(Rectangle),
     Window(u64),
     Screen(u64),
 }
 
-/// Describes a Capture Target.
+/// Describes a capture target.
 ///
-/// # Arguments
-///
-/// * `target` The targeted geometry to be described.
-///
-/// # Example
-/// ```
-///     let target: CaptureTarget = CaptureTarget::Window(41);
-///
-///     let result: String = describe_target(&target);
-///
-///     assert_eq!(result, "Window: 41");
-/// ```
+/// Returns a human-readable description of the target.
 pub(crate) fn describe_target(target: &CaptureTarget) -> String {
     match target {
         CaptureTarget::Region(rectangle) => {
@@ -35,37 +53,63 @@ pub(crate) fn describe_target(target: &CaptureTarget) -> String {
     }
 }
 
-/// Moves a rectangle by the specified horizontal and vertical offsets.
-///
-/// # Arguments
-///
-/// * `rectangle` - Mutable reference to the rectangle being moved.
-/// * `dx` - Horizontal displacement in pixels.
-/// * `dy` - Vertical displacement in pixels.
-///
-/// # Example
-/// ```
-/// let mut rectangle = Rectangle {
-///     x: 100.0,
-///     y: 200.0,
-///     width: 500.0,
-///     height: 300.0,
-/// };
-///
-/// move_rectangle(&mut rectangle, 10.0, 5.0);
-/// assert_eq!(rectangle.x, 110.0);
-/// ```
-pub(crate) fn move_rectangle(rectangle: &mut Rectangle, dx: f64, dy: f64) {
-    rectangle.x += dx;
-    rectangle.y += dy;
-}
-
 #[cfg(test)]
 mod tests {
 
     use super::*;
 
-    // Definition Tests
+    // Rectangle Tests
+
+    #[test]
+    fn test_move_rectangle() {
+        let mut rectangle = Rectangle::new(10.0, 20.0, 300.0, 400.0);
+
+        rectangle.move_by(10.0, 5.0);
+
+        assert_eq!(rectangle.x, 20.0);
+        assert_eq!(rectangle.y, 25.0);
+        assert_eq!(rectangle.width, 300.0);
+        assert_eq!(rectangle.height, 400.0);
+    }
+
+    #[test]
+    fn test_rectangle_area() {
+        let rectangle = Rectangle::new(10.0, 20.0, 3.0, 4.0);
+
+        assert_eq!(rectangle.area(), 12.0);
+    }
+
+    #[test]
+    fn test_valid_rectangle() {
+        let rectangle = Rectangle::new(100.0, 200.0, 500.0, 300.0);
+        assert!(rectangle.is_valid());
+    }
+
+    #[test]
+    fn test_invalid_zero_width() {
+        let rectangle = Rectangle::new(100.0, 200.0, 0.0, 300.0);
+        assert!(!rectangle.is_valid());
+    }
+
+    #[test]
+    fn test_invalid_negative_height() {
+        let rectangle = Rectangle::new(100.0, 200.0, 500.0, -300.0);
+        assert!(!rectangle.is_valid());
+    }
+
+    #[test]
+    fn test_invalid_infinite_coordinate() {
+        let rectangle = Rectangle::new(f64::INFINITY, 200.0, 500.0, 300.0);
+        assert!(!rectangle.is_valid());
+    }
+
+    #[test]
+    fn test_invalid_nan_width() {
+        let rectangle = Rectangle::new(100.0, 200.0, f64::NAN, 300.0);
+        assert!(!rectangle.is_valid());
+    }
+
+    // Describe Region
 
     #[test]
     fn test_describe_region() {
@@ -97,24 +141,5 @@ mod tests {
         let result: String = describe_target(&target);
 
         assert_eq!(result, "Screen: 4");
-    }
-
-    // Access and modification tests
-
-    #[test]
-    fn test_move_rectangle() {
-        let mut rectangle = Rectangle {
-            x: 10.0,
-            y: 20.0,
-            width: 300.0,
-            height: 400.0,
-        };
-
-        move_rectangle(&mut rectangle, 10.0, 5.0);
-
-        assert_eq!(rectangle.x, 20.0);
-        assert_eq!(rectangle.y, 25.0);
-        assert_eq!(rectangle.width, 300.0);
-        assert_eq!(rectangle.height, 400.0);
     }
 }
