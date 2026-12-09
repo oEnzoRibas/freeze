@@ -11,7 +11,7 @@ pub(crate) enum CaptureTarget {
     Screen(u64),
 }
 
-pub(crate) fn describe_target(target: CaptureTarget) -> String {
+pub(crate) fn describe_target(target: &CaptureTarget) -> String {
     match target {
         CaptureTarget::Region(rectangle) => {
             format!("Region: {}x{}", rectangle.width, rectangle.height)
@@ -36,7 +36,7 @@ mod tests {
             height: (300.0),
         });
 
-        let result = describe_target(target);
+        let result = describe_target(&target);
 
         assert_eq!(result, "Region: 500x300");
     }
@@ -45,7 +45,7 @@ mod tests {
     fn test_describe_window() {
         let target: CaptureTarget = CaptureTarget::Window(41);
 
-        let result: String = describe_target(target);
+        let result: String = describe_target(&target);
 
         assert_eq!(result, "Window: 41");
     }
@@ -54,7 +54,7 @@ mod tests {
     fn test_describe_screen() {
         let target: CaptureTarget = CaptureTarget::Screen(4);
 
-        let result: String = describe_target(target);
+        let result: String = describe_target(&target);
 
         assert_eq!(result, "Screen: 4");
     }
