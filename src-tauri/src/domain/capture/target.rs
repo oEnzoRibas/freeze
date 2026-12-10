@@ -1,3 +1,4 @@
+/// Represents a rectangle with coordinates and dimensions.
 pub(crate) struct Rectangle {
     pub(crate) x: f64,
     pub(crate) y: f64,
@@ -6,6 +7,8 @@ pub(crate) struct Rectangle {
 }
 
 impl Rectangle {
+    /// Creates a new `Rectangle` instance with the specified coordinates and dimensions.
+    ///
     pub(crate) fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
         Self {
             x,
@@ -15,6 +18,18 @@ impl Rectangle {
         }
     }
 
+    /// Calculates the area of the rectangle.
+    ///
+    /// The area is calculated as `width * height`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use my_crate::Rectangle;
+    ///
+    /// let rectangle = Rectangle::new(10.0, 20.0, 3.0, 4.0);
+    /// assert_eq!(rectangle.area(), 12.0);
+    /// ```
     pub(crate) fn area(&self) -> f64 {
         self.width * self.height
     }
@@ -34,6 +49,7 @@ impl Rectangle {
     }
 }
 
+/// Represents a capture target, which can be a region, window, or screen.
 pub(crate) enum CaptureTarget {
     Region(Rectangle),
     Window(u64),
@@ -41,8 +57,10 @@ pub(crate) enum CaptureTarget {
 }
 
 /// Describes a capture target.
-///
-/// Returns a human-readable description of the target.
+/// The description varies based on the type of target:
+/// - For a `Region`, it returns a string in the format "Region: {width}x{height}".
+/// - For a `Window`, it returns a string in the format "Window: {id}".
+/// - For a `Screen`, it returns a string in the format "Screen: {id}".
 pub(crate) fn describe_target(target: &CaptureTarget) -> String {
     match target {
         CaptureTarget::Region(rectangle) => {
