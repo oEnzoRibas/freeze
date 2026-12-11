@@ -6,6 +6,12 @@ use crate::{
     },
 };
 
+/// Represents the orchestrator responsible for managing the capture process.
+/// This struct coordinates the selection of a capture target and the subsequent capture operation.
+/// # Type Parameters
+/// S: The type that implements the SelectionPort trait, responsible for selecting a capture target.
+/// C: The type that implements the CapturePort trait, responsible for capturing the selected target.
+///
 pub(crate) struct CaptureOrchestrator<S, C>
 where
     S: SelectionPort,
