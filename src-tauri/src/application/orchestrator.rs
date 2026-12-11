@@ -1,6 +1,9 @@
 use crate::{
     application::ports::{capture::CapturePort, selection::SelectionPort},
-    domain::capture::{error::CaptureError, result::CaptureResult},
+    domain::{
+        capture::{error::CaptureError, result::CaptureResult},
+        selection::error::SelectionError,
+    },
 };
 
 pub(crate) struct CaptureOrchestrator<S, C>
@@ -24,30 +27,49 @@ where
         }
     }
 
-    pub(crate) fn execute(&self) -> Result<CaptureResult, CaptureError> {
-        let target = self.selection.select();
+    /// Executes the capture process by selecting a target and capturing it.
+    /// Returns the result of the capture or an error if the process fails.
+    ///
+    /// # Description
+    /// This function first calls the selection port to get a capture target,
+    /// and then uses the capture port to capture that target.
+    ///
+    /// # Arguments
+    /// * `&self` - The orchestrator instance.
+    ///
+    /// # Returns
+    /// Result<CaptureResult, CaptureError> - The result of the capture or an error.
+    ///
+    pub(crate) async fn execute(&self) -> Result<CaptureResult, CaptureError> {
+        let target = self.selection.select().await?;
         self.capture.capture(&target)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::domain::capture::target::CaptureTarget;
+    use crate::domain::{
+        capture::target::CaptureTarget, selection::error::SelectionError,
+    };
+    use futures::executor::block_on;
 
     use super::*;
 
     struct MockSelection;
 
     impl SelectionPort for MockSelection {
-        fn select(&self) -> CaptureTarget {
-            CaptureTarget::Screen(1)
+        async fn select(&self) -> Result<CaptureTarget, SelectionError> {
+            Ok(CaptureTarget::Screen(1))
         }
     }
 
     struct MockCapture;
 
     impl CapturePort for MockCapture {
-        fn capture(&self, target: &CaptureTarget) -> Result<CaptureResult, CaptureError> {
+        fn capture(
+            &self,
+            target: &CaptureTarget,
+        ) -> Result<CaptureResult, CaptureError> {
             match target {
                 CaptureTarget::Screen(_) => Ok(CaptureResult {
                     width: 1920.0,
@@ -63,14 +85,17 @@ mod tests {
         let capture = MockCapture;
         let selection = MockSelection;
         let orchestrator = CaptureOrchestrator::new(selection, capture);
-        let result = orchestrator.execute();
+        let result = block_on(orchestrator.execute());
         assert!(result.is_ok())
     }
 
     struct FailingCapture;
 
     impl CapturePort for FailingCapture {
-        fn capture(&self, _target: &CaptureTarget) -> Result<CaptureResult, CaptureError> {
+        fn capture(
+            &self,
+            _target: &CaptureTarget,
+        ) -> Result<CaptureResult, CaptureError> {
             Err(CaptureError::CaptureFailed)
         }
     }
@@ -80,7 +105,7 @@ mod tests {
         let capture = FailingCapture;
         let selection = MockSelection;
         let orchestrator = CaptureOrchestrator::new(selection, capture);
-        let result = orchestrator.execute();
+        let result = block_on(orchestrator.execute());
         assert!(result.is_err())
     }
 }
