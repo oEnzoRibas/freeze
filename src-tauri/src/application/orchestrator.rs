@@ -88,11 +88,14 @@ mod tests {
 
     #[test]
     fn test_orchestrator_integration() {
-        let capture = MockCapture;
-        let selection = MockSelection;
-        let orchestrator = CaptureOrchestrator::new(selection, capture);
+        let orchestrator = CaptureOrchestrator::new(MockSelection, MockCapture);
         let result = block_on(orchestrator.execute());
-        assert!(result.is_ok())
+        assert!(result.is_ok());
+
+        let capture = result.unwrap();
+
+        assert_eq!(capture.width, 1920.0);
+        assert_eq!(capture.height, 1080.0)
     }
 
     struct FailingCapture;
@@ -107,11 +110,14 @@ mod tests {
     }
 
     #[test]
-    fn test_orchestrator_integration_failing_capture() {
-        let capture = FailingCapture;
-        let selection = MockSelection;
-        let orchestrator = CaptureOrchestrator::new(selection, capture);
+    fn test_orchestrator_failed_capture() {
+        let orchestrator =
+            CaptureOrchestrator::new(MockSelection, FailingCapture);
+
         let result = block_on(orchestrator.execute());
-        assert!(result.is_err())
+
+        assert!(result.is_err());
+
+        assert!(matches!(result, Err(CaptureError::CaptureFailed)))
     }
 }

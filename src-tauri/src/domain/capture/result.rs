@@ -5,8 +5,8 @@
 /// height (f64): The height of the captured area in pixels.
 ///
 /// # Examples
-/// ```
-/// use my_crate::CaptureResult;
+/// ```text
+/// use freeze_lib::domain::capture::result::CaptureResult;
 ///
 /// let result = CaptureResult::new(100.0, 200.0);
 /// assert_eq!(result.width, 100.0);

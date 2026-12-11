@@ -24,8 +24,8 @@ impl Rectangle {
     ///
     /// # Examples
     ///
-    /// ```
-    /// use my_crate::Rectangle;
+    /// ```text
+    /// use freeze_lib::domain::capture::target::Rectangle;
     ///
     /// let rectangle = Rectangle::new(10.0, 20.0, 3.0, 4.0);
     /// assert_eq!(rectangle.area(), 12.0);

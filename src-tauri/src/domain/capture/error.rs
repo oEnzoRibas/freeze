@@ -1,4 +1,5 @@
 /// Represents errors that can occur during the capture process.
+#[derive(Debug)]
 pub(crate) enum CaptureError {
     TargetNotFound,
     PermissionDenied,
