@@ -1,5 +1,3 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -40,6 +38,7 @@ pub fn run() {
             commands::selection::cancel_selection,
             commands::selection::selection_ready,
             commands::capture::capture,
+            commands::capture::get_available_screens,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

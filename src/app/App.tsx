@@ -6,25 +6,73 @@ import "./App.css";
 import { tauriCommands } from "../services/tauri";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { SelectionOverlay } from "../features/selection/components/SelectionOverlay";
+import type { ScreenInfo } from "../shared/types/screen-info";
 
 type CaptureMode = "screen" | "region" | "window";
 
 function MainWindow() {
   const [mode, setMode] = useState<CaptureMode>("screen");
+
+  const [screens, setScreens] = useState<ScreenInfo[]>([]);
+  const [selectedScreenId, setSelectedScreenId] = useState<number | null>(null);
+
+  const [isLoadingScreens, setIsLoadingScreens] = useState(true);
   const [isCapturing, setIsCapturing] = useState(false);
+
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [screenError, setScreenError] = useState<string | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
 
   useEffect(() => {
-    return () => {
-      if (imageUrl) {
-        URL.revokeObjectURL(imageUrl);
+    let active = true;
+
+    async function loadScreens() {
+      try {
+        const availableScreens =
+          await tauriCommands.getAvailableScreens();
+
+        if (!active) return;
+
+        setScreens(availableScreens);
+
+        if (availableScreens.length > 0) {
+          setSelectedScreenId(availableScreens[0].id);
+        } else {
+          setScreenError("No monitors were detected.");
+        }
+      } catch (error) {
+        if (!active) return;
+
+        console.error("[Capture] Failed to load screens:", error);
+        setScreenError(String(error));
+      } finally {
+        if (active) {
+          setIsLoadingScreens(false);
+        }
       }
+    }
+
+    void loadScreens();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!imageUrl) return;
+
+    return () => {
+      URL.revokeObjectURL(imageUrl);
     };
   }, [imageUrl]);
 
   async function handleCapture() {
-    if (isCapturing || mode !== "screen") {
+    if (
+      isCapturing ||
+      mode !== "screen" ||
+      selectedScreenId === null
+    ) {
       return;
     }
 
@@ -32,10 +80,12 @@ function MainWindow() {
     setCaptureError(null);
 
     try {
-      console.log("[Capture] Capturing screen 0...");
+      console.log(
+        `[Capture] Capturing screen ${selectedScreenId}...`,
+      );
 
       const bytes = await tauriCommands.capture({
-        Screen: 0,
+        Screen: selectedScreenId,
       });
 
       const blob = new Blob([bytes], {
@@ -55,6 +105,10 @@ function MainWindow() {
     }
   }
 
+  const selectedScreen = screens.find(
+    (screen) => screen.id === selectedScreenId,
+  );
+
   return (
     <main className="app">
       <header className="app-header">
@@ -68,7 +122,8 @@ function MainWindow() {
         <div className="capture-modes">
           <button
             type="button"
-            className={`capture-mode ${mode === "screen" ? "active" : ""}`}
+            className={`capture-mode ${mode === "screen" ? "active" : ""
+              }`}
             onClick={() => setMode("screen")}
           >
             <strong>Screen</strong>
@@ -77,7 +132,8 @@ function MainWindow() {
 
           <button
             type="button"
-            className={`capture-mode ${mode === "region" ? "active" : ""}`}
+            className={`capture-mode ${mode === "region" ? "active" : ""
+              }`}
             onClick={() => setMode("region")}
           >
             <strong>Region</strong>
@@ -86,7 +142,8 @@ function MainWindow() {
 
           <button
             type="button"
-            className={`capture-mode ${mode === "window" ? "active" : ""}`}
+            className={`capture-mode ${mode === "window" ? "active" : ""
+              }`}
             onClick={() => setMode("window")}
           >
             <strong>Window</strong>
@@ -94,22 +151,83 @@ function MainWindow() {
           </button>
         </div>
 
+        {mode === "screen" && (
+          <div className="screen-selector">
+            <label htmlFor="screen-select">
+              Select monitor
+            </label>
+
+            <select
+              id="screen-select"
+              value={selectedScreenId ?? ""}
+              onChange={(event) => {
+                setSelectedScreenId(
+                  event.target.value === ""
+                    ? null
+                    : Number(event.target.value),
+                );
+              }}
+              disabled={
+                isLoadingScreens ||
+                screens.length === 0
+              }
+            >
+              {isLoadingScreens && (
+                <option value="">
+                  Loading monitors...
+                </option>
+              )}
+
+              {!isLoadingScreens &&
+                screens.map((screen) => (
+                  <option
+                    key={screen.id}
+                    value={screen.id}
+                  >
+                    Screen {screen.id + 1}
+                    {" — "}
+                    {screen.width} × {screen.height}
+                    {" — "}
+                    ({screen.x}, {screen.y})
+                  </option>
+                ))}
+            </select>
+
+            {selectedScreen && (
+              <span className="screen-details">
+                Resolution: {selectedScreen.width} ×{" "}
+                {selectedScreen.height} px
+              </span>
+            )}
+
+            {screenError && (
+              <p className="capture-error" role="alert">
+                {screenError}
+              </p>
+            )}
+          </div>
+        )}
+
         {mode === "region" && (
           <p className="capture-hint">
-            Region capture is not implemented yet.
+            Region capture is not implemented in the Windows adapter yet.
           </p>
         )}
 
         {mode === "window" && (
           <p className="capture-hint">
-            Window capture is not implemented yet.
+            Window capture is not implemented in the Windows adapter yet.
           </p>
         )}
 
         <button
           type="button"
           onClick={handleCapture}
-          disabled={isCapturing || mode !== "screen"}
+          disabled={
+            isCapturing ||
+            mode !== "screen" ||
+            selectedScreenId === null
+          }
         >
           {isCapturing ? "Capturing..." : "Start Capture"}
         </button>

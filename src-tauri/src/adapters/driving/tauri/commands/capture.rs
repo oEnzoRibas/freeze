@@ -4,12 +4,19 @@ use image::{ImageFormat, RgbaImage};
 use tauri::{State, ipc::Response};
 
 use crate::{
+    adapters::driven::capture::windows_capture_adapter::{
+        ScreenInfo, WindowsCaptureAdapter,
+    },
     composition::capture::CaptureOrchestratorInstance,
-    domain::capture::{result::CaptureResult, target::CaptureTarget},
+    domain::capture::target::CaptureTarget,
 };
 
-fn encode_capture(result: CaptureResult) -> Result<Response, String> {
-    let image = RgbaImage::from_raw(result.width, result.height, result.pixels)
+fn encode_capture(
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+) -> Result<Response, String> {
+    let image = RgbaImage::from_raw(width, height, pixels)
         .ok_or_else(|| "Invalid RGBA pixel buffer".to_string())?;
 
     let mut cursor = Cursor::new(Vec::new());
@@ -33,5 +40,11 @@ pub(crate) async fn capture(
         .await
         .map_err(|error| format!("{error:?}"))?;
 
-    encode_capture(result)
+    encode_capture(result.width, result.height, result.pixels)
+}
+
+#[tauri::command]
+pub(crate) fn get_available_screens() -> Result<Vec<ScreenInfo>, String> {
+    WindowsCaptureAdapter::available_screens()
+        .map_err(|error| format!("{error:?}"))
 }

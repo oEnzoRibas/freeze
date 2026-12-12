@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type { CaptureTarget } from "../../shared/types/capture-target";
+import type { ScreenInfo } from "../../shared/types/screen-info";
 
 export const tauriCommands = {
     getAppVersion(): Promise<string> {
@@ -26,5 +27,9 @@ export const tauriCommands = {
 
     capture(target: CaptureTarget | null): Promise<ArrayBuffer> {
         return invoke<ArrayBuffer>("capture", { target });
+    },
+
+    getAvailableScreens(): Promise<ScreenInfo[]> {
+        return invoke<ScreenInfo[]>("get_available_screens");
     },
 };

@@ -1,6 +1,6 @@
 use windows::{
     Win32::{
-        Foundation::LPARAM,
+        Foundation::{LPARAM, RECT},
         Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
     },
     core::BOOL,
@@ -15,11 +15,84 @@ use crate::{
     },
 };
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub(crate) struct ScreenInfo {
+    pub(crate) id: u64,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+struct MonitorEntry {
+    handle: HMONITOR,
+    info: ScreenInfo,
+}
+
 pub(crate) struct WindowsCaptureAdapter;
 
 impl WindowsCaptureAdapter {
     pub(crate) fn new() -> Self {
         Self
+    }
+
+    fn enumerate_monitors() -> Result<Vec<MonitorEntry>, CaptureError> {
+        unsafe extern "system" fn monitor_callback(
+            monitor: HMONITOR,
+            _hdc: HDC,
+            rect: *mut RECT,
+            data: LPARAM,
+        ) -> BOOL {
+            let monitors = unsafe { &mut *(data.0 as *mut Vec<MonitorEntry>) };
+
+            let id = monitors.len() as u64;
+
+            let (x, y, width, height) = match unsafe { rect.as_ref() } {
+                Some(rect) => (
+                    rect.left,
+                    rect.top,
+                    rect.right.saturating_sub(rect.left).max(0) as u32,
+                    rect.bottom.saturating_sub(rect.top).max(0) as u32,
+                ),
+                None => (0, 0, 0, 0),
+            };
+
+            monitors.push(MonitorEntry {
+                handle: monitor,
+                info: ScreenInfo {
+                    id,
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            });
+
+            BOOL(1)
+        }
+
+        let mut monitors: Vec<MonitorEntry> = Vec::new();
+
+        let result = unsafe {
+            EnumDisplayMonitors(
+                None,
+                None,
+                Some(monitor_callback),
+                LPARAM(&mut monitors as *mut _ as isize),
+            )
+        };
+
+        if !result.as_bool() {
+            return Err(CaptureError::CaptureFailed);
+        }
+
+        Ok(monitors)
+    }
+
+    pub(crate) fn available_screens() -> Result<Vec<ScreenInfo>, CaptureError> {
+        let monitors = Self::enumerate_monitors()?;
+
+        Ok(monitors.into_iter().map(|monitor| monitor.info).collect())
     }
 
     fn capture_region(
@@ -66,38 +139,13 @@ impl WindowsCaptureAdapter {
     }
 
     fn get_monitor(&self, screen_id: u64) -> Result<HMONITOR, CaptureError> {
-        unsafe extern "system" fn monitor_callback(
-            monitor: HMONITOR,
-            _hdc: HDC,
-            _rect: *mut windows::Win32::Foundation::RECT,
-            data: LPARAM,
-        ) -> BOOL {
-            let monitors = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
-
-            monitors.push(monitor);
-
-            BOOL(1)
-        }
-
-        let mut monitors: Vec<HMONITOR> = Vec::new();
-
-        let result = unsafe {
-            EnumDisplayMonitors(
-                None,
-                None,
-                Some(monitor_callback),
-                LPARAM(&mut monitors as *mut _ as isize),
-            )
-        };
-
-        if !result.as_bool() {
-            return Err(CaptureError::CaptureFailed);
-        }
-
         let index = usize::try_from(screen_id)
             .map_err(|_| CaptureError::TargetNotFound)?;
 
-        monitors.get(index).copied().ok_or(CaptureError::TargetNotFound)
+        Self::enumerate_monitors()?
+            .get(index)
+            .map(|monitor| monitor.handle)
+            .ok_or(CaptureError::TargetNotFound)
     }
 }
 
@@ -135,15 +183,25 @@ mod tests {
             .and_then(|pixels| pixels.checked_mul(4))
             .expect("Expected buffer length overflow");
 
-        assert_eq!(
-            capture.pixels.len(),
-            expected_len,
-            "Invalid pixel buffer size"
-        );
+        assert_eq!(capture.pixels.len(), expected_len);
 
         assert!(
             capture.pixels.iter().any(|&pixel| pixel != 0),
             "Captured image contains only zero-valued bytes"
         );
+    }
+
+    #[test]
+    #[ignore = "Requires an active Windows display"]
+    fn should_enumerate_available_screens() {
+        let screens = WindowsCaptureAdapter::available_screens().unwrap();
+
+        assert!(!screens.is_empty());
+
+        for (index, screen) in screens.iter().enumerate() {
+            assert_eq!(screen.id, index as u64);
+            assert!(screen.width > 0);
+            assert!(screen.height > 0);
+        }
     }
 }
