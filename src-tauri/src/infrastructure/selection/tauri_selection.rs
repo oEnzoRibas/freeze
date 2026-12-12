@@ -9,7 +9,7 @@ use {
     },
     futures::{channel::oneshot, future::Pending},
     std::sync::{Arc, Mutex},
-    tauri::utils::config::AndroidIntentAction::Send,
+    tauri::{Emitter, utils::config::AndroidIntentAction::Send},
 };
 
 pub(crate) struct SelectionState {
@@ -92,19 +92,33 @@ impl SelectionState {
 ///
 pub struct TauriSelection {
     state: Arc<SelectionState>,
+    app_handle: tauri::AppHandle,
 }
 
 impl TauriSelection {
-    pub(crate) fn new(state: Arc<SelectionState>) -> Self {
+    pub(crate) fn new(
+        state: Arc<SelectionState>,
+        app_handle: tauri::AppHandle,
+    ) -> Self {
         Self {
             state,
+            app_handle,
         }
     }
 }
 
-// impl SelectionPort for TauriSelection {
-//     async fn select(&self) -> Result<CaptureTarget, SelectionError> {}
-// }
+impl SelectionPort for TauriSelection {
+    async fn select(&self) -> Result<CaptureTarget, SelectionError> {
+        let receiver = self.state.begin()?;
+
+        self.app_handle.emit("selection-request", ()).map_err(|_| {
+            let _ = self.state.cancel();
+            SelectionError::RequestFailed
+        })?;
+
+        receiver.await.map_err(|_| SelectionError::RequestFailed)?
+    }
+}
 
 #[cfg(test)]
 mod tests {
