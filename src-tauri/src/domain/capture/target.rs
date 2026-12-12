@@ -1,4 +1,7 @@
+use serde::Deserialize;
+
 /// Represents a rectangle with coordinates and dimensions.
+#[derive(Debug, Deserialize)]
 pub(crate) struct Rectangle {
     pub(crate) x: f64,
     pub(crate) y: f64,
@@ -50,6 +53,7 @@ impl Rectangle {
 }
 
 /// Represents a capture target, which can be a region, window, or screen.
+#[derive(Debug, Deserialize)]
 pub(crate) enum CaptureTarget {
     Region(Rectangle),
     Window(u64),

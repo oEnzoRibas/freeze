@@ -7,9 +7,9 @@ use {
             capture::target::CaptureTarget, selection::error::SelectionError,
         },
     },
-    futures::{channel::oneshot, future::Pending},
+    futures::channel::oneshot,
     std::sync::{Arc, Mutex},
-    tauri::{Emitter, utils::config::AndroidIntentAction::Send},
+    tauri::Emitter,
 };
 
 pub(crate) struct SelectionState {
@@ -50,7 +50,10 @@ impl SelectionState {
 
     /// # Description
     /// Sends the Selection Result
-    fn complete(&self, target: CaptureTarget) -> Result<(), SelectionError> {
+    pub(crate) fn complete(
+        &self,
+        target: CaptureTarget,
+    ) -> Result<(), SelectionError> {
         let sender = {
             let mut pending = self
                 .pending
@@ -67,7 +70,7 @@ impl SelectionState {
 
     /// # Description
     /// Sends the cancellation result.
-    fn cancel(&self) -> Result<(), SelectionError> {
+    pub(crate) fn cancel(&self) -> Result<(), SelectionError> {
         let sender = {
             let mut pending = self
                 .pending

@@ -78,8 +78,9 @@ mod tests {
         ) -> Result<CaptureResult, CaptureError> {
             match target {
                 CaptureTarget::Screen(_) => Ok(CaptureResult {
-                    width: 1920.0,
-                    height: 1080.0,
+                    width: 1920,
+                    height: 1080,
+                    pixels: Vec::new(),
                 }),
                 _ => Err(CaptureError::CaptureFailed),
             }
@@ -94,8 +95,8 @@ mod tests {
 
         let capture = result.unwrap();
 
-        assert_eq!(capture.width, 1920.0);
-        assert_eq!(capture.height, 1080.0)
+        assert_eq!(capture.width, 1920);
+        assert_eq!(capture.height, 1080)
     }
 
     struct FailingCapture;

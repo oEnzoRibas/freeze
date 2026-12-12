@@ -8,11 +8,12 @@
 /// ```text
 /// use freeze_lib::domain::capture::result::CaptureResult;
 ///
-/// let result = CaptureResult::new(100.0, 200.0);
-/// assert_eq!(result.width, 100.0);
-/// assert_eq!(result.height, 200.0);
+/// let result = CaptureResult::new(100, 200);
+/// assert_eq!(result.width, 100);
+/// assert_eq!(result.height, 200);
 /// ```
 pub(crate) struct CaptureResult {
-    pub(crate) width: f64,
-    pub(crate) height: f64,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) pixels: Vec<u8>,
 }
