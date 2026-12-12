@@ -15,7 +15,10 @@ export function useSelectionRequest() {
 
         async function subscribe() {
             try {
+                console.log("[Selection] Registering event listener...");
+
                 const unsubscribe = await tauriEvents.onSelectionRequest(() => {
+                    console.log("[Selection] EVENT RECEIVED!");
                     setState("selecting");
                 });
 
@@ -25,8 +28,17 @@ export function useSelectionRequest() {
                 }
 
                 unlisten = unsubscribe;
+
+                console.log("[Selection] Listener registered!");
+
+                await tauriCommands.selectionReady();
+
+                console.log("[Selection] Backend marked as ready!");
             } catch (error) {
-                console.error("Failed to subscribe to selection request:", error);
+                console.error(
+                    "[Selection] Initialization failed:",
+                    error,
+                );
             }
         }
 
@@ -35,6 +47,7 @@ export function useSelectionRequest() {
         return () => {
             active = false;
             unlisten?.();
+            console.log("[Selection] Listener cleanup");
         };
     }, []);
 

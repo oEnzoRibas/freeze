@@ -1,5 +1,3 @@
-// tauri_selection
-
 use {
     crate::{
         application::ports::selection::SelectionPort,
@@ -7,34 +5,94 @@ use {
             capture::target::CaptureTarget, selection::error::SelectionError,
         },
     },
-    futures::channel::oneshot,
+    futures::{
+        FutureExt,
+        channel::oneshot,
+        future::{BoxFuture, Either, Shared, select},
+    },
     std::sync::{Arc, Mutex},
-    tauri::Emitter,
+    tauri::{Emitter, Manager},
 };
+
+struct SelectionReadiness {
+    ready: bool,
+    sender: Option<oneshot::Sender<()>>,
+    receiver: Shared<BoxFuture<'static, ()>>,
+}
 
 pub(crate) struct SelectionState {
     pending:
         Mutex<Option<oneshot::Sender<Result<CaptureTarget, SelectionError>>>>,
+    readiness: Mutex<SelectionReadiness>,
 }
 
 impl SelectionState {
     pub(crate) fn new() -> Self {
+        let (sender, receiver) = oneshot::channel();
+
+        // A readiness future é compartilhada e pode ser aguardada
+        // novamente, mesmo que uma espera anterior tenha sido cancelada.
+        let receiver = async move {
+            let _ = receiver.await;
+        }
+        .boxed()
+        .shared();
+
         Self {
             pending: Mutex::new(None),
+            readiness: Mutex::new(SelectionReadiness {
+                ready: false,
+                sender: Some(sender),
+                receiver,
+            }),
         }
     }
 
-    /// # Description
-    /// Creates an request and provides a receptor to wait the response.
-    /// Must ensure that there is no other active Selection
-    /// Creates an oneShot Channel and returns its Receiver keeping the Sender in pending
+    pub(crate) fn mark_ready(&self) -> Result<(), SelectionError> {
+        println!("[Selection] mark_ready() called");
+
+        let mut readiness =
+            self.readiness.lock().map_err(|_| SelectionError::RequestFailed)?;
+
+        if readiness.ready {
+            return Ok(());
+        }
+
+        readiness.ready = true;
+
+        if let Some(sender) = readiness.sender.take() {
+            let _ = sender.send(());
+        }
+
+        Ok(())
+    }
+
+    pub(crate) async fn wait_until_ready(&self) -> Result<(), SelectionError> {
+        let receiver = {
+            let readiness = self
+                .readiness
+                .lock()
+                .map_err(|_| SelectionError::RequestFailed)?;
+
+            if readiness.ready {
+                return Ok(());
+            }
+
+            readiness.receiver.clone()
+        };
+
+        receiver.await;
+
+        Ok(())
+    }
+
     pub(crate) fn begin(
         &self,
     ) -> Result<
         oneshot::Receiver<Result<CaptureTarget, SelectionError>>,
         SelectionError,
     > {
-        let (sender, reciever) = oneshot::channel();
+        let (sender, receiver) = oneshot::channel();
 
         let mut pending =
             self.pending.lock().map_err(|_| SelectionError::RequestFailed)?;
@@ -45,11 +103,9 @@ impl SelectionState {
 
         *pending = Some(sender);
 
-        Ok(reciever)
+        Ok(receiver)
     }
 
-    /// # Description
-    /// Sends the Selection Result
     pub(crate) fn complete(
         &self,
         target: CaptureTarget,
@@ -68,8 +124,6 @@ impl SelectionState {
         Ok(())
     }
 
-    /// # Description
-    /// Sends the cancellation result.
     pub(crate) fn cancel(&self) -> Result<(), SelectionError> {
         let sender = {
             let mut pending = self
@@ -79,20 +133,15 @@ impl SelectionState {
 
             pending.take().ok_or(SelectionError::NoActiveSelection)?
         };
+
         sender
             .send(Err(SelectionError::Cancelled))
             .map_err(|_| SelectionError::RequestFailed)?;
+
         Ok(())
     }
 }
 
-/// # Description:
-///
-///  TauriSelection has this main responsabilities:
-/// - Initiate the selection request
-/// - Wait for frontend response to the request
-/// - Free the request state once responded, either if it was succesful or has failled
-///
 pub struct TauriSelectionAdapter {
     state: Arc<SelectionState>,
     app_handle: tauri::AppHandle,
@@ -112,14 +161,92 @@ impl TauriSelectionAdapter {
 
 impl SelectionPort for TauriSelectionAdapter {
     async fn select(&self) -> Result<CaptureTarget, SelectionError> {
+        let window = self
+            .app_handle
+            .get_webview_window("selection")
+            .ok_or(SelectionError::RequestFailed)?;
+
         let receiver = self.state.begin()?;
 
-        self.app_handle.emit("selection-request", ()).map_err(|_| {
-            let _ = self.state.cancel();
-            SelectionError::RequestFailed
-        })?;
+        println!("[Selection] Window found: {}", window.label());
 
-        receiver.await.map_err(|_| SelectionError::RequestFailed)?
+        if window.show().is_err() {
+            let _ = self.state.cancel();
+            return Err(SelectionError::RequestFailed);
+        }
+
+        if window.set_focus().is_err() {
+            let _ = window.hide();
+            let _ = self.state.cancel();
+            return Err(SelectionError::RequestFailed);
+        }
+
+        println!("[Selection] Waiting for frontend readiness...");
+
+        // Aguarda simultaneamente:
+        // 1. O frontend sinalizar que está pronto.
+        // 2. O usuário concluir ou cancelar a seleção.
+        let readiness_future = self.state.wait_until_ready().boxed();
+        let selection_future = receiver.boxed();
+
+        let result = match select(readiness_future, selection_future).await {
+            // O frontend ficou pronto primeiro.
+            Either::Left((readiness_result, selection_future)) => {
+                match readiness_result {
+                    Ok(()) => {
+                        println!("[Selection] Frontend is ready!");
+
+                        println!("[Selection] Emitting selection-request...");
+
+                        match self.app_handle.emit_to(
+                            "selection",
+                            "selection-request",
+                            (),
+                        ) {
+                            Ok(()) => {
+                                println!(
+                                    "[Selection] Event emitted successfully!"
+                                );
+
+                                selection_future.await.unwrap_or(Err(
+                                    SelectionError::RequestFailed,
+                                ))
+                            }
+                            Err(error) => {
+                                eprintln!(
+                                    "[Selection] Event emission failed: {error}"
+                                );
+
+                                let _ = self.state.cancel();
+
+                                Err(SelectionError::RequestFailed)
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        let _ = self.state.cancel();
+                        Err(error)
+                    }
+                }
+            }
+
+            // O usuário concluiu ou cancelou antes de o frontend
+            // sinalizar que está pronto.
+            Either::Right((selection_result, _readiness_future)) => {
+                println!(
+                    "[Selection] Selection resolved before frontend readiness."
+                );
+
+                selection_result.unwrap_or(Err(SelectionError::RequestFailed))
+            }
+        };
+
+        // A janela é escondida independentemente de conclusão ou
+        // cancelamento, inclusive quando o usuário cancela durante
+        // a espera de prontidão.
+        let _ = window.hide();
+
+        result
     }
 }
 
@@ -144,6 +271,7 @@ mod tests {
         let second = state.begin();
 
         assert!(first.is_ok());
+
         assert!(matches!(second, Err(SelectionError::SelectionAlreadyActive)));
     }
 
@@ -152,16 +280,13 @@ mod tests {
         let state = SelectionState::new();
 
         let receiver = state.begin().unwrap();
-
         let target = CaptureTarget::Screen(1);
 
-        let result = state.complete(target);
-
-        assert!(result.is_ok());
+        assert!(state.complete(target).is_ok());
 
         let received = futures::executor::block_on(receiver).unwrap();
 
-        assert!(matches!(received, Ok(CaptureTarget::Screen(1))))
+        assert!(matches!(received, Ok(CaptureTarget::Screen(1))));
     }
 
     #[test]
@@ -172,9 +297,7 @@ mod tests {
 
         state.complete(CaptureTarget::Screen(1)).unwrap();
 
-        let second = state.begin();
-
-        assert!(second.is_ok());
+        assert!(state.begin().is_ok());
     }
 
     #[test]
@@ -187,7 +310,7 @@ mod tests {
 
         let received = futures::executor::block_on(receiver).unwrap();
 
-        assert!(matches!(received, Err(SelectionError::Cancelled)))
+        assert!(matches!(received, Err(SelectionError::Cancelled)));
     }
 
     #[test]
@@ -198,8 +321,36 @@ mod tests {
 
         state.cancel().unwrap();
 
-        let second = state.begin();
+        assert!(state.begin().is_ok());
+    }
 
-        assert!(second.is_ok())
+    #[test]
+    fn readiness_is_preserved_before_waiting() {
+        let state = SelectionState::new();
+
+        state.mark_ready().unwrap();
+
+        let result = futures::executor::block_on(state.wait_until_ready());
+
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn readiness_can_be_waited_on_multiple_times() {
+        let state = SelectionState::new();
+
+        state.mark_ready().unwrap();
+
+        assert!(futures::executor::block_on(state.wait_until_ready()).is_ok());
+
+        assert!(futures::executor::block_on(state.wait_until_ready()).is_ok());
+    }
+
+    #[test]
+    fn readiness_can_only_be_marked_once_without_error() {
+        let state = SelectionState::new();
+
+        assert!(state.mark_ready().is_ok());
+        assert!(state.mark_ready().is_ok());
     }
 }

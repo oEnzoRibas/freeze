@@ -38,6 +38,7 @@ pub fn run() {
             commands::greetings::greet,
             commands::selection::complete_selection,
             commands::selection::cancel_selection,
+            commands::selection::selection_ready,
             commands::capture::capture,
         ])
         .run(tauri::generate_context!())

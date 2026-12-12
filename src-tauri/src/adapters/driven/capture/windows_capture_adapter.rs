@@ -26,21 +26,21 @@ impl WindowsCaptureAdapter {
         &self,
         _rectangle: &Rectangle,
     ) -> Result<CaptureResult, CaptureError> {
-        todo!("Implement")
+        Err(CaptureError::CaptureFailed)
     }
 
     fn capture_window(
         &self,
         _window_id: &u64,
     ) -> Result<CaptureResult, CaptureError> {
-        todo!("Implement")
+        Err(CaptureError::CaptureFailed)
     }
 
     fn capture_screen(
         &self,
-        _screen_id: &u64,
+        screen_id: &u64,
     ) -> Result<CaptureResult, CaptureError> {
-        let monitor = self.get_monitor(*_screen_id)?;
+        let monitor = self.get_monitor(*screen_id)?;
 
         let mut capture = wgc::Wgc::new_from_monitor(monitor)
             .map_err(|_| CaptureError::CaptureFailed)?
@@ -59,8 +59,8 @@ impl WindowsCaptureAdapter {
         let pixels = frame.pixels().map_err(|_| CaptureError::CaptureFailed)?;
 
         Ok(CaptureResult {
-            width: (size.width),
-            height: (size.height),
+            width: size.width,
+            height: size.height,
             pixels,
         })
     }
@@ -73,6 +73,7 @@ impl WindowsCaptureAdapter {
             data: LPARAM,
         ) -> BOOL {
             let monitors = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
+
             monitors.push(monitor);
 
             BOOL(1)
@@ -126,11 +127,9 @@ mod tests {
 
         let capture = result.expect("Screen capture failed");
 
-        // Dimensions must be positive.
         assert!(capture.width > 0);
         assert!(capture.height > 0);
 
-        // Pixel buffer must contain exactly 4 bytes per pixel (RGBA8).
         let expected_len = (capture.width as usize)
             .checked_mul(capture.height as usize)
             .and_then(|pixels| pixels.checked_mul(4))

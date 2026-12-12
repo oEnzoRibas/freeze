@@ -1,14 +1,11 @@
 use crate::{
     application::ports::{capture::CapturePort, selection::SelectionPort},
-    domain::capture::{error::CaptureError, result::CaptureResult},
+    domain::capture::{
+        error::CaptureError, result::CaptureResult, target::CaptureTarget,
+    },
 };
 
-/// Represents the orchestrator responsible for managing the capture process.
-/// This struct coordinates the selection of a capture target and the subsequent capture operation.
-/// # Type Parameters
-/// S: The type that implements the SelectionPort trait, responsible for selecting a capture target.
-/// C: The type that implements the CapturePort trait, responsible for capturing the selected target.
-///
+/// Coordinates target selection and capture execution.
 pub(crate) struct CaptureOrchestrator<S, C>
 where
     S: SelectionPort,
@@ -23,48 +20,60 @@ where
     S: SelectionPort,
     C: CapturePort,
 {
-    pub(crate) fn new(s: S, c: C) -> Self {
+    pub(crate) fn new(selection: S, capture: C) -> Self {
         Self {
-            selection: s,
-            capture: c,
+            selection,
+            capture,
         }
     }
 
-    /// Executes the capture process by selecting a target and capturing it.
-    /// Returns the result of the capture or an error if the process fails.
+    /// Executes a capture.
     ///
-    /// # Description
-    /// This function first calls the selection port to get a capture target,
-    /// and then uses the capture port to capture that target.
-    ///
-    /// # Arguments
-    /// * `&self` - The orchestrator instance.
-    ///
-    /// # Returns
-    /// Result<CaptureResult, CaptureError> - The result of the capture or an error.
-    ///
-    pub(crate) async fn execute(&self) -> Result<CaptureResult, CaptureError> {
-        let target = self.selection.select().await?;
+    /// When a target is provided, it is captured directly.
+    /// Otherwise, the selection port is used to obtain a target.
+    pub(crate) async fn execute(
+        &self,
+        target: Option<CaptureTarget>,
+    ) -> Result<CaptureResult, CaptureError> {
+        let target = match target {
+            Some(target) => target,
+            None => self.selection.select().await?,
+        };
+
         self.capture.capture(&target)
     }
 }
 
 #[cfg(test)]
 mod tests {
-
-    use crate::domain::{
-        capture::target::CaptureTarget, selection::error::SelectionError,
-    };
-
     use futures::executor::block_on;
 
-    use super::*;
+    use crate::{
+        application::ports::{capture::CapturePort, selection::SelectionPort},
+        domain::{
+            capture::{
+                error::CaptureError, result::CaptureResult,
+                target::CaptureTarget,
+            },
+            selection::error::SelectionError,
+        },
+    };
+
+    use super::CaptureOrchestrator;
 
     struct MockSelection;
 
     impl SelectionPort for MockSelection {
         async fn select(&self) -> Result<CaptureTarget, SelectionError> {
             Ok(CaptureTarget::Screen(1))
+        }
+    }
+
+    struct FailingSelection;
+
+    impl SelectionPort for FailingSelection {
+        async fn select(&self) -> Result<CaptureTarget, SelectionError> {
+            Err(SelectionError::Cancelled)
         }
     }
 
@@ -98,10 +107,10 @@ mod tests {
     }
 
     #[test]
-    fn should_capture_the_target_returned_by_selection() {
+    fn should_capture_target_returned_by_selection() {
         let orchestrator = CaptureOrchestrator::new(MockSelection, MockCapture);
 
-        let result = block_on(orchestrator.execute());
+        let result = block_on(orchestrator.execute(None));
 
         assert!(result.is_ok());
 
@@ -112,11 +121,38 @@ mod tests {
     }
 
     #[test]
-    fn should_propagate_capture_port_errors() {
+    fn should_capture_provided_target_without_selection() {
+        let orchestrator =
+            CaptureOrchestrator::new(FailingSelection, MockCapture);
+
+        let result =
+            block_on(orchestrator.execute(Some(CaptureTarget::Screen(0))));
+
+        assert!(result.is_ok());
+
+        let capture = result.unwrap();
+
+        assert_eq!(capture.width, 1920);
+        assert_eq!(capture.height, 1080);
+    }
+
+    #[test]
+    fn should_propagate_selection_errors() {
+        let orchestrator =
+            CaptureOrchestrator::new(FailingSelection, MockCapture);
+
+        let result = block_on(orchestrator.execute(None));
+
+        // Não pressupõe uma variante específica de CaptureError.
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn should_propagate_capture_errors() {
         let orchestrator =
             CaptureOrchestrator::new(MockSelection, FailingCapture);
 
-        let result = block_on(orchestrator.execute());
+        let result = block_on(orchestrator.execute(None));
 
         assert!(matches!(result, Err(CaptureError::CaptureFailed)));
     }

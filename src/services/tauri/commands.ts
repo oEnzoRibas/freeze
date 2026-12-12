@@ -20,7 +20,11 @@ export const tauriCommands = {
         return invoke("cancel_selection");
     },
 
-    capture(): Promise<unknown> {
-        return invoke("capture");
+    selectionReady(): Promise<void> {
+        return invoke("selection_ready");
+    },
+
+    capture(target: CaptureTarget | null): Promise<ArrayBuffer> {
+        return invoke<ArrayBuffer>("capture", { target });
     },
 };

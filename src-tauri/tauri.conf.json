@@ -12,9 +12,20 @@
   "app": {
     "windows": [
       {
-        "title": "freeze",
+        "label": "main",
+        "title": "Freeze",
         "width": 800,
         "height": 600
+      },
+      {
+        "label": "selection",
+        "title": "Freeze Selection",
+        "fullscreen": true,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
       }
     ],
     "security": {
