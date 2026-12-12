@@ -7,8 +7,9 @@ use {
             capture::target::CaptureTarget, selection::error::SelectionError,
         },
     },
-    futures::channel::oneshot,
+    futures::{channel::oneshot, future::Pending},
     std::sync::{Arc, Mutex},
+    tauri::utils::config::AndroidIntentAction::Send,
 };
 
 pub(crate) struct SelectionState {
@@ -47,13 +48,39 @@ impl SelectionState {
         Ok(reciever)
     }
 
-    // /// # Description
-    // /// Sends the Selection Result
-    // fn complete(&target: CaptureTarget) {}
+    /// # Description
+    /// Sends the Selection Result
+    fn complete(&self, target: CaptureTarget) -> Result<(), SelectionError> {
+        let sender = {
+            let mut pending = self
+                .pending
+                .lock()
+                .map_err(|_| SelectionError::RequestFailed)?;
 
-    // /// # Description
-    // /// Sends the result of the abortion
-    // fn cancel() {}
+            pending.take().ok_or(SelectionError::NoActiveSelection)?
+        };
+
+        sender.send(Ok(target)).map_err(|_| SelectionError::RequestFailed)?;
+
+        Ok(())
+    }
+
+    /// # Description
+    /// Sends the cancellation result.
+    fn cancel(&self) -> Result<(), SelectionError> {
+        let sender = {
+            let mut pending = self
+                .pending
+                .lock()
+                .map_err(|_| SelectionError::RequestFailed)?;
+
+            pending.take().ok_or(SelectionError::NoActiveSelection)?
+        };
+        sender
+            .send(Err(SelectionError::Cancelled))
+            .map_err(|_| SelectionError::RequestFailed)?;
+        Ok(())
+    }
 }
 
 /// # Description:
@@ -101,5 +128,61 @@ mod tests {
 
         assert!(first.is_ok());
         assert!(matches!(second, Err(SelectionError::SelectionAlreadyActive)));
+    }
+
+    #[test]
+    fn complete_sends_the_selection_result() {
+        let state = SelectionState::new();
+
+        let receiver = state.begin().unwrap();
+
+        let target = CaptureTarget::Screen(1);
+
+        let result = state.complete(target);
+
+        assert!(result.is_ok());
+
+        let received = futures::executor::block_on(receiver).unwrap();
+
+        assert!(matches!(received, Ok(CaptureTarget::Screen(1))))
+    }
+
+    #[test]
+    fn complete_releases_the_pending_request() {
+        let state = SelectionState::new();
+
+        let _receiver = state.begin().unwrap();
+
+        state.complete(CaptureTarget::Screen(1)).unwrap();
+
+        let second = state.begin();
+
+        assert!(second.is_ok());
+    }
+
+    #[test]
+    fn cancel_sends_the_cancellation_error() {
+        let state = SelectionState::new();
+
+        let receiver = state.begin().unwrap();
+
+        state.cancel().unwrap();
+
+        let received = futures::executor::block_on(receiver).unwrap();
+
+        assert!(matches!(received, Err(SelectionError::Cancelled)))
+    }
+
+    #[test]
+    fn cancel_releases_the_pending_request() {
+        let state = SelectionState::new();
+
+        let _receiver = state.begin().unwrap();
+
+        state.cancel().unwrap();
+
+        let second = state.begin();
+
+        assert!(second.is_ok())
     }
 }
