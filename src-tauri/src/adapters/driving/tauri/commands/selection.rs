@@ -3,8 +3,8 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::{
+    adapters::driven::selection::tauri_selection_adapter::SelectionState,
     domain::capture::target::CaptureTarget,
-    infrastructure::selection::tauri_selection::SelectionState,
 };
 
 #[tauri::command]

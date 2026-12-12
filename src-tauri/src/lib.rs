@@ -1,15 +1,18 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-use infrastructure::selection::tauri_selection::SelectionState;
+
 use std::sync::Arc;
 use tauri::Manager;
 
-use crate::bootstrap::capture::create_capture_service;
+use crate::{
+    adapters::driven::selection::tauri_selection_adapter::SelectionState,
+    adapters::driving::tauri::commands,
+    composition::capture::create_capture_orchestrator,
+};
 
+mod adapters;
 mod application;
-mod bootstrap;
-mod commands;
+mod composition;
 mod domain;
-mod infrastructure;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,7 +22,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .setup(move |app| {
-            let capture_service = create_capture_service(
+            let capture_service = create_capture_orchestrator(
                 app.handle().clone(),
                 setup_selection_state,
             );

@@ -93,12 +93,12 @@ impl SelectionState {
 /// - Wait for frontend response to the request
 /// - Free the request state once responded, either if it was succesful or has failled
 ///
-pub struct TauriSelection {
+pub struct TauriSelectionAdapter {
     state: Arc<SelectionState>,
     app_handle: tauri::AppHandle,
 }
 
-impl TauriSelection {
+impl TauriSelectionAdapter {
     pub(crate) fn new(
         state: Arc<SelectionState>,
         app_handle: tauri::AppHandle,
@@ -110,7 +110,7 @@ impl TauriSelection {
     }
 }
 
-impl SelectionPort for TauriSelection {
+impl SelectionPort for TauriSelectionAdapter {
     async fn select(&self) -> Result<CaptureTarget, SelectionError> {
         let receiver = self.state.begin()?;
 

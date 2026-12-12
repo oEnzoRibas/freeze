@@ -3,11 +3,11 @@ use std::io::Cursor;
 use image::{ImageFormat, RgbaImage};
 use tauri::{State, ipc::Response};
 
-use crate::bootstrap::capture::CaptureService;
+use crate::composition::capture::CaptureOrchestratorInstance;
 
 #[tauri::command]
 pub(crate) async fn capture(
-    orchestrator: State<'_, CaptureService>,
+    orchestrator: State<'_, CaptureOrchestratorInstance>,
 ) -> Result<Response, String> {
     let result =
         orchestrator.execute().await.map_err(|error| format!("{error:?}"))?;

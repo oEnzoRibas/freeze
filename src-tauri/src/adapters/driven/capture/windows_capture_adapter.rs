@@ -15,9 +15,9 @@ use crate::{
     },
 };
 
-pub(crate) struct WindowsCapture;
+pub(crate) struct WindowsCaptureAdapter;
 
-impl WindowsCapture {
+impl WindowsCaptureAdapter {
     pub(crate) fn new() -> Self {
         Self
     }
@@ -100,7 +100,7 @@ impl WindowsCapture {
     }
 }
 
-impl CapturePort for WindowsCapture {
+impl CapturePort for WindowsCaptureAdapter {
     fn capture(
         &self,
         target: &CaptureTarget,
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     #[ignore = "Requires an active Windows display and WGC session"]
     fn should_return_structurally_valid_screen_capture() {
-        let capture_service = WindowsCapture::new();
+        let capture_service = WindowsCaptureAdapter::new();
 
         let result = capture_service.capture(&CaptureTarget::Screen(0));
 

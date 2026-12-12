@@ -1,4 +1,6 @@
-use crate::domain::{capture::target::CaptureTarget, selection::error::SelectionError};
+use crate::domain::{
+    capture::target::CaptureTarget, selection::error::SelectionError,
+};
 
 pub(crate) trait SelectionPort {
     async fn select(&self) -> Result<CaptureTarget, SelectionError>;
@@ -23,9 +25,7 @@ mod tests {
 
     impl SelectionPort for MockSelection2 {
         async fn select(&self) -> Result<CaptureTarget, SelectionError> {
-            Ok(CaptureTarget::Region(Rectangle::new(
-                10.0, 50.0, 100.0, 123.0,
-            )))
+            Ok(CaptureTarget::Region(Rectangle::new(10.0, 50.0, 100.0, 123.0)))
         }
     }
 
@@ -47,7 +47,8 @@ mod tests {
     #[test]
     fn test_execute_selection() {
         let selection: MockSelection = MockSelection;
-        let result: Result<CaptureTarget, SelectionError> = block_on(execute_selection(selection));
+        let result: Result<CaptureTarget, SelectionError> =
+            block_on(execute_selection(selection));
         assert!(matches!(result, Ok(CaptureTarget::Screen(1))));
 
         let selection2: MockSelection2 = MockSelection2;
