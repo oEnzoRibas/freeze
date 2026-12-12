@@ -11,7 +11,6 @@ pub(crate) trait CapturePort {
 
 #[cfg(test)]
 mod tests {
-    use crate::infrastructure::capture::windows_capture::WindowsCapture;
 
     use super::*;
 

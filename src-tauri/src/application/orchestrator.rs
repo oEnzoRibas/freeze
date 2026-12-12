@@ -1,9 +1,6 @@
 use crate::{
     application::ports::{capture::CapturePort, selection::SelectionPort},
-    domain::{
-        capture::{error::CaptureError, result::CaptureResult},
-        selection::error::SelectionError,
-    },
+    domain::capture::{error::CaptureError, result::CaptureResult},
 };
 
 /// Represents the orchestrator responsible for managing the capture process.
@@ -54,9 +51,11 @@ where
 
 #[cfg(test)]
 mod tests {
+
     use crate::domain::{
         capture::target::CaptureTarget, selection::error::SelectionError,
     };
+
     use futures::executor::block_on;
 
     use super::*;
@@ -87,18 +86,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_orchestrator_integration() {
-        let orchestrator = CaptureOrchestrator::new(MockSelection, MockCapture);
-        let result = block_on(orchestrator.execute());
-        assert!(result.is_ok());
-
-        let capture = result.unwrap();
-
-        assert_eq!(capture.width, 1920);
-        assert_eq!(capture.height, 1080)
-    }
-
     struct FailingCapture;
 
     impl CapturePort for FailingCapture {
@@ -111,14 +98,26 @@ mod tests {
     }
 
     #[test]
-    fn test_orchestrator_failed_capture() {
+    fn should_capture_the_target_returned_by_selection() {
+        let orchestrator = CaptureOrchestrator::new(MockSelection, MockCapture);
+
+        let result = block_on(orchestrator.execute());
+
+        assert!(result.is_ok());
+
+        let capture = result.unwrap();
+
+        assert_eq!(capture.width, 1920);
+        assert_eq!(capture.height, 1080);
+    }
+
+    #[test]
+    fn should_propagate_capture_port_errors() {
         let orchestrator =
             CaptureOrchestrator::new(MockSelection, FailingCapture);
 
         let result = block_on(orchestrator.execute());
 
-        assert!(result.is_err());
-
-        assert!(matches!(result, Err(CaptureError::CaptureFailed)))
+        assert!(matches!(result, Err(CaptureError::CaptureFailed)));
     }
 }
