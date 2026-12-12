@@ -39,6 +39,7 @@ pub fn run() {
             commands::selection::selection_ready,
             commands::capture::capture,
             commands::capture::get_available_screens,
+            commands::capture::get_available_windows,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

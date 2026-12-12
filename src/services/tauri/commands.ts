@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type { CaptureTarget } from "../../shared/types/capture-target";
 import type { ScreenInfo } from "../../shared/types/screen-info";
+import type { WindowInfo } from "../../shared/types/window-info";
 
 export const tauriCommands = {
     getAppVersion(): Promise<string> {
@@ -31,5 +32,9 @@ export const tauriCommands = {
 
     getAvailableScreens(): Promise<ScreenInfo[]> {
         return invoke<ScreenInfo[]>("get_available_screens");
+    },
+
+    getAvailableWindows(): Promise<WindowInfo[]> {
+        return invoke<WindowInfo[]>("get_available_windows");
     },
 };

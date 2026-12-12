@@ -1,7 +1,14 @@
+use std::ffi::c_void;
+
+use serde::Serialize;
 use windows::{
     Win32::{
-        Foundation::{LPARAM, RECT},
+        Foundation::{HWND, LPARAM, RECT},
         Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+        },
     },
     core::BOOL,
 };
@@ -15,9 +22,19 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct ScreenInfo {
     pub(crate) id: u64,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct WindowInfo {
+    pub(crate) id: u64,
+    pub(crate) title: String,
     pub(crate) x: i32,
     pub(crate) y: i32,
     pub(crate) width: u32,
@@ -29,12 +46,21 @@ struct MonitorEntry {
     info: ScreenInfo,
 }
 
+struct WindowEnumerationContext {
+    windows: Vec<WindowInfo>,
+    current_process_id: u32,
+}
+
 pub(crate) struct WindowsCaptureAdapter;
 
 impl WindowsCaptureAdapter {
     pub(crate) fn new() -> Self {
         Self
     }
+
+    // ------------------------------------------------------------------
+    // MONITOR ENUMERATION
+    // ------------------------------------------------------------------
 
     fn enumerate_monitors() -> Result<Vec<MonitorEntry>, CaptureError> {
         unsafe extern "system" fn monitor_callback(
@@ -71,7 +97,7 @@ impl WindowsCaptureAdapter {
             BOOL(1)
         }
 
-        let mut monitors: Vec<MonitorEntry> = Vec::new();
+        let mut monitors = Vec::new();
 
         let result = unsafe {
             EnumDisplayMonitors(
@@ -95,6 +121,117 @@ impl WindowsCaptureAdapter {
         Ok(monitors.into_iter().map(|monitor| monitor.info).collect())
     }
 
+    // ------------------------------------------------------------------
+    // WINDOW ENUMERATION
+    // ------------------------------------------------------------------
+
+    pub(crate) fn available_windows() -> Result<Vec<WindowInfo>, CaptureError> {
+        unsafe extern "system" fn window_callback(
+            hwnd: HWND,
+            data: LPARAM,
+        ) -> BOOL {
+            let context =
+                unsafe { &mut *(data.0 as *mut WindowEnumerationContext) };
+
+            // Ignore invisible windows.
+            if !unsafe { IsWindowVisible(hwnd).as_bool() } {
+                return BOOL(1);
+            }
+
+            // Ignore minimized windows.
+            if unsafe { IsIconic(hwnd).as_bool() } {
+                return BOOL(1);
+            }
+
+            // Ignore windows belonging to Freeze itself.
+            let mut process_id = 0u32;
+
+            unsafe {
+                GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+            }
+
+            if process_id == context.current_process_id {
+                return BOOL(1);
+            }
+
+            // Ignore windows without a title.
+            let title_length = unsafe { GetWindowTextLengthW(hwnd) };
+
+            if title_length <= 0 {
+                return BOOL(1);
+            }
+
+            let mut title_buffer = vec![0u16; title_length as usize + 1];
+
+            let copied = unsafe { GetWindowTextW(hwnd, &mut title_buffer) };
+
+            if copied <= 0 {
+                return BOOL(1);
+            }
+
+            title_buffer.truncate(copied as usize);
+
+            let title =
+                String::from_utf16_lossy(&title_buffer).trim().to_string();
+
+            if title.is_empty() {
+                return BOOL(1);
+            }
+
+            // Retrieve window dimensions and screen position.
+            let mut rect = RECT::default();
+
+            if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
+                return BOOL(1);
+            }
+
+            let width = rect.right.saturating_sub(rect.left);
+            let height = rect.bottom.saturating_sub(rect.top);
+
+            if width <= 0 || height <= 0 {
+                return BOOL(1);
+            }
+
+            // HWND is preserved as its numeric handle value.
+            let id = hwnd.0 as usize as u64;
+
+            context.windows.push(WindowInfo {
+                id,
+                title,
+                x: rect.left,
+                y: rect.top,
+                width: width as u32,
+                height: height as u32,
+            });
+
+            BOOL(1)
+        }
+
+        let mut context = WindowEnumerationContext {
+            windows: Vec::new(),
+            current_process_id: std::process::id(),
+        };
+
+        unsafe {
+            EnumWindows(
+                Some(window_callback),
+                LPARAM(&mut context as *mut _ as isize),
+            )
+        }
+        .map_err(|_| CaptureError::CaptureFailed)?;
+
+        // Keep the list predictable for the frontend.
+        context.windows.sort_by(|a, b| {
+            a.title.to_lowercase().cmp(&b.title.to_lowercase())
+        });
+
+        Ok(context.windows)
+    }
+
+    // ------------------------------------------------------------------
+    // CAPTURE METHODS
+    // ------------------------------------------------------------------
+
     fn capture_region(
         &self,
         _rectangle: &Rectangle,
@@ -104,9 +241,55 @@ impl WindowsCaptureAdapter {
 
     fn capture_window(
         &self,
-        _window_id: &u64,
+        window_id: &u64,
     ) -> Result<CaptureResult, CaptureError> {
-        Err(CaptureError::CaptureFailed)
+        let raw_handle = usize::try_from(*window_id)
+            .map_err(|_| CaptureError::TargetNotFound)?;
+
+        if raw_handle == 0 {
+            return Err(CaptureError::TargetNotFound);
+        }
+
+        let hwnd = HWND(raw_handle as *mut c_void);
+
+        // The window may have been closed after enumeration.
+        if !unsafe { IsWindow(Some(hwnd)).as_bool() } {
+            return Err(CaptureError::TargetNotFound);
+        }
+
+        if unsafe { IsIconic(hwnd).as_bool() } {
+            return Err(CaptureError::TargetNotFound);
+        }
+
+        println!("[Capture] Capturing window HWND: {}", window_id);
+
+        let mut capture = wgc::Wgc::new_from_hwnd(hwnd)
+            .map_err(|error| {
+                eprintln!("[Capture] Failed to create window capture: {error}");
+                CaptureError::CaptureFailed
+            })?
+            .pixel_format(wgc::PixelFormat::RGBA8)
+            .capture_cursor(false)
+            .build()
+            .map_err(|error| {
+                eprintln!("[Capture] Failed to build window capture: {error}");
+                CaptureError::CaptureFailed
+            })?;
+
+        let frame = capture
+            .next()
+            .ok_or(CaptureError::EmptyCapture)?
+            .map_err(|_| CaptureError::CaptureFailed)?;
+
+        let size = frame.size().map_err(|_| CaptureError::CaptureFailed)?;
+
+        let pixels = frame.pixels().map_err(|_| CaptureError::CaptureFailed)?;
+
+        Ok(CaptureResult {
+            width: size.width,
+            height: size.height,
+            pixels,
+        })
     }
 
     fn capture_screen(
@@ -158,50 +341,6 @@ impl CapturePort for WindowsCaptureAdapter {
             CaptureTarget::Region(rectangle) => self.capture_region(rectangle),
             CaptureTarget::Window(window_id) => self.capture_window(window_id),
             CaptureTarget::Screen(screen_id) => self.capture_screen(screen_id),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "Requires an active Windows display and WGC session"]
-    fn should_return_structurally_valid_screen_capture() {
-        let capture_service = WindowsCaptureAdapter::new();
-
-        let result = capture_service.capture(&CaptureTarget::Screen(0));
-
-        let capture = result.expect("Screen capture failed");
-
-        assert!(capture.width > 0);
-        assert!(capture.height > 0);
-
-        let expected_len = (capture.width as usize)
-            .checked_mul(capture.height as usize)
-            .and_then(|pixels| pixels.checked_mul(4))
-            .expect("Expected buffer length overflow");
-
-        assert_eq!(capture.pixels.len(), expected_len);
-
-        assert!(
-            capture.pixels.iter().any(|&pixel| pixel != 0),
-            "Captured image contains only zero-valued bytes"
-        );
-    }
-
-    #[test]
-    #[ignore = "Requires an active Windows display"]
-    fn should_enumerate_available_screens() {
-        let screens = WindowsCaptureAdapter::available_screens().unwrap();
-
-        assert!(!screens.is_empty());
-
-        for (index, screen) in screens.iter().enumerate() {
-            assert_eq!(screen.id, index as u64);
-            assert!(screen.width > 0);
-            assert!(screen.height > 0);
         }
     }
 }

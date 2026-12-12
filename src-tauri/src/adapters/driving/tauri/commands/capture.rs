@@ -5,7 +5,7 @@ use tauri::{State, ipc::Response};
 
 use crate::{
     adapters::driven::capture::windows_capture_adapter::{
-        ScreenInfo, WindowsCaptureAdapter,
+        ScreenInfo, WindowInfo, WindowsCaptureAdapter,
     },
     composition::capture::CaptureOrchestratorInstance,
     domain::capture::target::CaptureTarget,
@@ -46,5 +46,11 @@ pub(crate) async fn capture(
 #[tauri::command]
 pub(crate) fn get_available_screens() -> Result<Vec<ScreenInfo>, String> {
     WindowsCaptureAdapter::available_screens()
+        .map_err(|error| format!("{error:?}"))
+}
+
+#[tauri::command]
+pub(crate) fn get_available_windows() -> Result<Vec<WindowInfo>, String> {
+    WindowsCaptureAdapter::available_windows()
         .map_err(|error| format!("{error:?}"))
 }

@@ -132,27 +132,30 @@ select:disabled {
   font-size: 12px;
 }
 
-/* Screen selector */
+/* Target selectors */
 
-.screen-selector {
+.target-selector {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
 
-  width: min(100%, 420px);
+  width: min(100%, 550px);
   margin-top: 24px;
   text-align: left;
 }
 
-.screen-selector label {
+.target-selector label {
   color: #ccc;
   font-size: 13px;
 }
 
-.screen-selector select {
+.target-selector select {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   padding: 12px;
+
   color: #e5e5e5;
   background: #252525;
   border: 1px solid #414141;
@@ -160,18 +163,35 @@ select:disabled {
   outline: none;
 }
 
-.screen-selector select:focus {
+.target-selector select:focus {
   border-color: #6464f0;
 }
 
-.screen-details {
-  color: #888;
-  font-size: 12px;
+.selector-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
+
+.app-content button.refresh-button {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: 12px 16px;
+}
+
+/* Capture hints and errors */
 
 .capture-hint {
   margin-top: 16px;
   font-size: 13px;
+}
+
+.capture-error {
+  max-width: 600px;
+  margin-top: 16px;
+  color: #ff6b6b !important;
+  overflow-wrap: anywhere;
 }
 
 /* Capture preview */
@@ -192,21 +212,18 @@ select:disabled {
   width: 100%;
   max-width: 100%;
   height: auto;
+
   border: 1px solid #444;
   border-radius: 8px;
-}
-
-/* Capture errors */
-
-.capture-error {
-  max-width: 600px;
-  margin-top: 16px;
-  color: #ff6b6b !important;
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 560px) {
   .capture-modes {
     grid-template-columns: 1fr;
+  }
+
+  .selector-controls {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
