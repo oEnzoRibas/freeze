@@ -1,5 +1,6 @@
 use std::ffi::c_void;
 
+use image::{RgbaImage, imageops::crop_imm};
 use serde::Serialize;
 use windows::{
     Win32::{
@@ -133,17 +134,14 @@ impl WindowsCaptureAdapter {
             let context =
                 unsafe { &mut *(data.0 as *mut WindowEnumerationContext) };
 
-            // Ignore invisible windows.
             if !unsafe { IsWindowVisible(hwnd).as_bool() } {
                 return BOOL(1);
             }
 
-            // Ignore minimized windows.
             if unsafe { IsIconic(hwnd).as_bool() } {
                 return BOOL(1);
             }
 
-            // Ignore windows belonging to Freeze itself.
             let mut process_id = 0u32;
 
             unsafe {
@@ -154,7 +152,6 @@ impl WindowsCaptureAdapter {
                 return BOOL(1);
             }
 
-            // Ignore windows without a title.
             let title_length = unsafe { GetWindowTextLengthW(hwnd) };
 
             if title_length <= 0 {
@@ -178,7 +175,6 @@ impl WindowsCaptureAdapter {
                 return BOOL(1);
             }
 
-            // Retrieve window dimensions and screen position.
             let mut rect = RECT::default();
 
             if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
@@ -192,7 +188,6 @@ impl WindowsCaptureAdapter {
                 return BOOL(1);
             }
 
-            // HWND is preserved as its numeric handle value.
             let id = hwnd.0 as usize as u64;
 
             context.windows.push(WindowInfo {
@@ -220,7 +215,6 @@ impl WindowsCaptureAdapter {
         }
         .map_err(|_| CaptureError::CaptureFailed)?;
 
-        // Keep the list predictable for the frontend.
         context.windows.sort_by(|a, b| {
             a.title.to_lowercase().cmp(&b.title.to_lowercase())
         });
@@ -234,9 +228,86 @@ impl WindowsCaptureAdapter {
 
     fn capture_region(
         &self,
-        _rectangle: &Rectangle,
+        rectangle: &Rectangle,
     ) -> Result<CaptureResult, CaptureError> {
-        Err(CaptureError::CaptureFailed)
+        if !rectangle.is_valid() {
+            return Err(CaptureError::CaptureFailed);
+        }
+
+        let right = rectangle.x + rectangle.width;
+        let bottom = rectangle.y + rectangle.height;
+
+        if !right.is_finite() || !bottom.is_finite() {
+            return Err(CaptureError::CaptureFailed);
+        }
+
+        let left = rectangle.x.floor();
+        let top = rectangle.y.floor();
+        let right = right.ceil();
+        let bottom = bottom.ceil();
+
+        let monitors = Self::enumerate_monitors()?;
+
+        // Find the monitor that contains the entire selection.
+        let monitor = monitors.iter().find(|monitor| {
+            let screen_left = monitor.info.x as f64;
+            let screen_top = monitor.info.y as f64;
+            let screen_right = screen_left + monitor.info.width as f64;
+            let screen_bottom = screen_top + monitor.info.height as f64;
+
+            left >= screen_left
+                && top >= screen_top
+                && right <= screen_right
+                && bottom <= screen_bottom
+        });
+
+        let monitor = monitor.ok_or(CaptureError::TargetNotFound)?;
+
+        // Convert desktop coordinates into monitor-local coordinates.
+        let local_x = (left - monitor.info.x as f64) as u32;
+        let local_y = (top - monitor.info.y as f64) as u32;
+
+        let crop_width = (right - left) as u32;
+        let crop_height = (bottom - top) as u32;
+
+        if crop_width == 0 || crop_height == 0 {
+            return Err(CaptureError::CaptureFailed);
+        }
+
+        println!(
+            "[Capture] Region: x={}, y={}, width={}, height={}, monitor={}",
+            local_x, local_y, crop_width, crop_height, monitor.info.id
+        );
+
+        // Capture the monitor containing the selection.
+        let frame = Self::capture_monitor(monitor.handle)?;
+
+        let image =
+            RgbaImage::from_raw(frame.width, frame.height, frame.pixels)
+                .ok_or(CaptureError::CaptureFailed)?;
+
+        let crop_right = local_x
+            .checked_add(crop_width)
+            .ok_or(CaptureError::CaptureFailed)?;
+
+        let crop_bottom = local_y
+            .checked_add(crop_height)
+            .ok_or(CaptureError::CaptureFailed)?;
+
+        // Validate the crop against the actual captured frame.
+        if crop_right > image.width() || crop_bottom > image.height() {
+            return Err(CaptureError::TargetNotFound);
+        }
+
+        let cropped =
+            crop_imm(&image, local_x, local_y, crop_width, crop_height)
+                .to_image();
+
+        Ok(CaptureResult {
+            width: cropped.width(),
+            height: cropped.height(),
+            pixels: cropped.into_raw(),
+        })
     }
 
     fn capture_window(
@@ -252,7 +323,6 @@ impl WindowsCaptureAdapter {
 
         let hwnd = HWND(raw_handle as *mut c_void);
 
-        // The window may have been closed after enumeration.
         if !unsafe { IsWindow(Some(hwnd)).as_bool() } {
             return Err(CaptureError::TargetNotFound);
         }
@@ -298,6 +368,12 @@ impl WindowsCaptureAdapter {
     ) -> Result<CaptureResult, CaptureError> {
         let monitor = self.get_monitor(*screen_id)?;
 
+        Self::capture_monitor(monitor)
+    }
+
+    fn capture_monitor(
+        monitor: HMONITOR,
+    ) -> Result<CaptureResult, CaptureError> {
         let mut capture = wgc::Wgc::new_from_monitor(monitor)
             .map_err(|_| CaptureError::CaptureFailed)?
             .pixel_format(wgc::PixelFormat::RGBA8)
@@ -341,6 +417,50 @@ impl CapturePort for WindowsCaptureAdapter {
             CaptureTarget::Region(rectangle) => self.capture_region(rectangle),
             CaptureTarget::Window(window_id) => self.capture_window(window_id),
             CaptureTarget::Screen(screen_id) => self.capture_screen(screen_id),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "Requires an active Windows display and WGC session"]
+    fn should_return_structurally_valid_screen_capture() {
+        let capture_service = WindowsCaptureAdapter::new();
+
+        let result = capture_service.capture(&CaptureTarget::Screen(0));
+
+        let capture = result.expect("Screen capture failed");
+
+        assert!(capture.width > 0);
+        assert!(capture.height > 0);
+
+        let expected_len = (capture.width as usize)
+            .checked_mul(capture.height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .expect("Expected buffer length overflow");
+
+        assert_eq!(capture.pixels.len(), expected_len);
+
+        assert!(
+            capture.pixels.iter().any(|&pixel| pixel != 0),
+            "Captured image contains only zero-valued bytes"
+        );
+    }
+
+    #[test]
+    #[ignore = "Requires an active Windows display"]
+    fn should_enumerate_available_screens() {
+        let screens = WindowsCaptureAdapter::available_screens().unwrap();
+
+        assert!(!screens.is_empty());
+
+        for (index, screen) in screens.iter().enumerate() {
+            assert_eq!(screen.id, index as u64);
+            assert!(screen.width > 0);
+            assert!(screen.height > 0);
         }
     }
 }

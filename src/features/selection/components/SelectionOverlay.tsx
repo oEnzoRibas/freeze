@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
 import { useSelectionRequest } from "../hooks/useSelectionRequest";
 
 import "./SelectionOverlay.css";
@@ -13,6 +15,7 @@ interface Point {
 
 export function SelectionOverlay() {
     const selection = useSelectionRequest();
+    const selectionWindow = getCurrentWindow();
 
     const [start, setStart] = useState<Point | null>(null);
     const [current, setCurrent] = useState<Point | null>(null);
@@ -40,16 +43,12 @@ export function SelectionOverlay() {
         setStart(point);
         setCurrent(point);
         setDebug("Drawing | Pointer Down");
-
-        console.log("[Selection] Started:", point);
     }
 
     function handlePointerMove(event: PointerEvent<HTMLElement>) {
         if (!start) return;
 
-        const point = getPoint(event);
-
-        setCurrent(point);
+        setCurrent(getPoint(event));
         setDebug("Drawing | Pointer Move");
     }
 
@@ -58,7 +57,7 @@ export function SelectionOverlay() {
 
         const end = getPoint(event);
 
-        const target = {
+        const localRectangle = {
             x: Math.min(start.x, end.x),
             y: Math.min(start.y, end.y),
             width: Math.abs(end.x - start.x),
@@ -68,22 +67,43 @@ export function SelectionOverlay() {
         setStart(null);
         setCurrent(null);
 
-        if (target.width < 1 || target.height < 1) {
+        if (
+            localRectangle.width < 1 ||
+            localRectangle.height < 1
+        ) {
             setDebug("Selection ignored | Area too small");
             return;
         }
 
         try {
-            setDebug("Sending selection to Rust...");
+            setDebug("Calculating physical coordinates...");
 
-            console.log("[Selection] Completing:", target);
+            const [position, scaleFactor] = await Promise.all([
+                selectionWindow.innerPosition(),
+                selectionWindow.scaleFactor(),
+            ]);
+
+            const target = {
+                x: position.x + localRectangle.x * scaleFactor,
+                y: position.y + localRectangle.y * scaleFactor,
+                width: localRectangle.width * scaleFactor,
+                height: localRectangle.height * scaleFactor,
+            };
+
+            console.log("[Selection] Physical target:", target);
+
+            setDebug("Sending selection to Rust...");
 
             await selection.complete({ Region: target });
 
             setDebug("Selection completed");
         } catch (error) {
-            console.error("[Selection] Failed to complete selection:", error);
-            setDebug(`Completion failed: ${String(error)}`);
+            console.error(
+                "[Selection] Failed to complete selection:",
+                error,
+            );
+
+            setDebug(`Selection failed: ${String(error)}`);
         }
     }
 
@@ -102,19 +122,20 @@ export function SelectionOverlay() {
 
             cancelInProgress.current = true;
 
-            console.log("[Selection] ESC pressed");
-
             setStart(null);
             setCurrent(null);
             setDebug("Cancelling selection...");
 
             void selection.cancel()
                 .then(() => {
-                    console.log("[Selection] Cancellation completed");
                     setDebug("Selection cancelled");
                 })
                 .catch((error) => {
-                    console.error("[Selection] Cancellation failed:", error);
+                    console.error(
+                        "[Selection] Cancellation failed:",
+                        error,
+                    );
+
                     setDebug(`Cancellation failed: ${String(error)}`);
                 })
                 .finally(() => {
@@ -168,9 +189,11 @@ export function SelectionOverlay() {
             >
                 <div>State: {selection.state}</div>
                 <div>Debug: {debug}</div>
+
                 <div>
                     Start: {start ? `${start.x}, ${start.y}` : "null"}
                 </div>
+
                 <div>
                     Current: {current ? `${current.x}, ${current.y}` : "null"}
                 </div>

@@ -108,25 +108,28 @@ function MainWindow() {
   async function handleCapture() {
     if (isCapturing) return;
 
-    let target: CaptureTarget;
+    let target: CaptureTarget | null;
 
-    if (mode === "screen") {
-      if (selectedScreenId === null) return;
+    switch (mode) {
+      case "screen":
+        if (selectedScreenId === null) return;
 
-      target = {
-        Screen: selectedScreenId,
-      };
-    } else if (mode === "window") {
-      if (selectedWindowId === null) return;
+        target = {
+          Screen: selectedScreenId,
+        };
+        break;
 
-      target = {
-        Window: selectedWindowId,
-      };
-    } else {
-      setCaptureError(
-        "Region capture is not implemented yet.",
-      );
-      return;
+      case "window":
+        if (selectedWindowId === null) return;
+
+        target = {
+          Window: selectedWindowId,
+        };
+        break;
+
+      case "region":
+        target = null;
+        break;
     }
 
     setIsCapturing(true);
@@ -147,8 +150,14 @@ function MainWindow() {
 
       console.log("[Capture] Image received successfully.");
     } catch (error) {
-      console.error("[Capture] Failed:", error);
-      setCaptureError(String(error));
+      const message = String(error);
+
+      if (/cancelled|canceled/i.test(message)) {
+        console.log("[Capture] Selection cancelled.");
+      } else {
+        console.error("[Capture] Failed:", error);
+        setCaptureError(message);
+      }
     } finally {
       setIsCapturing(false);
     }
@@ -157,8 +166,7 @@ function MainWindow() {
   const captureDisabled =
     isCapturing ||
     (mode === "screen" && selectedScreenId === null) ||
-    (mode === "window" && selectedWindowId === null) ||
-    mode === "region";
+    (mode === "window" && selectedWindowId === null);
 
   return (
     <main className="app">
@@ -228,16 +236,15 @@ function MainWindow() {
                 </option>
               )}
 
-              {!isLoadingScreens &&
-                screens.map((screen) => (
-                  <option
-                    key={screen.id}
-                    value={screen.id}
-                  >
-                    Screen {screen.id + 1} —{" "}
-                    {screen.width} × {screen.height}
-                  </option>
-                ))}
+              {screens.map((screen) => (
+                <option
+                  key={screen.id}
+                  value={screen.id}
+                >
+                  Screen {screen.id + 1} —{" "}
+                  {screen.width} × {screen.height}
+                </option>
+              ))}
             </select>
 
             {screenError && (
@@ -266,8 +273,7 @@ function MainWindow() {
                   );
                 }}
                 disabled={
-                  isLoadingWindows ||
-                  windows.length === 0
+                  isLoadingWindows || windows.length === 0
                 }
               >
                 {isLoadingWindows && (
@@ -310,12 +316,6 @@ function MainWindow() {
               </p>
             )}
           </div>
-        )}
-
-        {mode === "region" && (
-          <p className="capture-hint">
-            Region capture is not implemented yet.
-          </p>
         )}
 
         <button
